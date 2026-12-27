@@ -1,0 +1,50 @@
+CockpitTrack - Quick Start Guide
+================================
+
+CockpitTrack turns a standard USB webcam into 6DoF head tracking for flight
+simulators. It sends your head position and rotation to OpenTrack, and
+OpenTrack passes it on to your simulator.
+
+
+1. Configure OpenTrack
+----------------------
+- Install and open OpenTrack.
+- Set Input to "UDP over network" (Port 4242).
+- Set Output to "freetrack 2.0 Enhanced".
+- Click Start.
+
+
+2. Start CockpitTrack
+---------------------
+- Open CockpitTrack.
+- Select your USB camera and a resolution. Any standard USB webcam works.
+- On 60 FPS cameras, startup (MSMF) and resolution changes take about
+  20-30 seconds. This is normal.
+- Click Start Tracking.
+
+
+3. Recenter and Tune
+--------------------
+- Look straight at the center of your monitor and press F9, or click
+  Recenter (F9). F9 is a global hotkey, so it also works while in-game.
+- Camera Tilt (deg): use this if your camera sits above (+) or below (-)
+  eye level. It prevents the view from rolling when you turn your head.
+- Center Crop (%): narrows the image to focus on your face.
+- Tracking tab: adjust smoothing and deadzone.
+- Axes tab: adjust axis gains and invert axes.
+
+
+4. Launch Your Sim
+------------------
+- Supported sims include DCS World, MSFS, IL-2 and BMS.
+- Keep OpenTrack and CockpitTrack running before you launch the simulator.
+- Head tracking is detected automatically.
+
+
+Settings and Troubleshooting
+----------------------------
+- Installed settings are saved in %LOCALAPPDATA%\CockpitTrack\config.json.
+- If a camera does not support 60 FPS, Windows automatically uses its
+  closest supported rate.
+- You can open this guide at any time with the Quick Guide button in the
+  CockpitTrack header.
