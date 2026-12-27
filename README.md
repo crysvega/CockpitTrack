@@ -8,16 +8,9 @@ CockpitTrack turns a standard USB webcam into a 6 degrees-of-freedom head tracke
 
 ## Features
 
-- **Smooth 60 FPS capture** through Windows Media Foundation (MSMF), with automatic DirectShow fallback.
 - **Works with any standard USB webcam** (UVC) or built-in laptop camera on Windows 10/11. If a camera does not support a chosen resolution or 60 FPS, Windows uses the closest mode it supports.
-- **MediaPipe FaceLandmarker 6DoF** tracking: yaw, pitch, roll, X, Y and Z.
-- **Resolution selector** with 60 FPS modes from 320x240 up to 1920x1080.
 - **3D camera tilt compensation** from `-35°` to `+35°`, so a camera mounted above or below eye level does not make the view roll when you turn your head.
 - **Live center crop** (50% to 100%) to focus detection on your face.
-- **0.5 s pose hold** so tracking stays steady if the face is lost for an instant.
-- **Global F9 recenter** that also works while the simulator is in the foreground.
-- **One Euro smoothing**, deadzone, per-axis gain and axis inversion.
-- **Modern dark PySide6 interface** in English, with a fixed-size preview and live axis readouts.
 - **Built-in Quick Guide**.
 - Sends the standard OpenTrack UDP protocol (6 little-endian doubles on port 4242).
 
