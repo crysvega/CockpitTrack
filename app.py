@@ -6,6 +6,7 @@ import ctypes
 import json
 import logging
 import os
+import re
 import sys
 import threading
 import time
@@ -36,9 +37,20 @@ from PySide6.QtWidgets import (
 
 from filters import AXES, PoseFilter
 from opentrack_udp import OpenTrackUDP
-from tracker import POSE_HOLD_S, RESOLUTION_MODES, FaceTracker, list_cameras, pose_hold_active
+from tracker import (
+    IP_RESOLUTION_MODES,
+    POSE_HOLD_S,
+    RESOLUTION_MODES,
+    FaceTracker,
+    apply_ip_resolution,
+    list_cameras,
+    normalize_ip_resolution,
+    pose_hold_active,
+    validate_stream_url,
+)
 
 APP_NAME = "CockpitTrack"
+APP_VERSION = "1.1.0"
 FROZEN = bool(getattr(sys, "frozen", False))
 
 
@@ -83,6 +95,9 @@ DEFAULT_CONFIG = {
     "camera_tilt_deg": 0.0,
     "center_crop": 0.70,
     "resolution": [640, 480],
+    "camera_source": "usb",
+    "ip_camera_url": "",
+    "ip_resolution": "auto",
 }
 
 STYLE = """
@@ -197,8 +212,8 @@ def save_config(data: dict) -> None:
 
 
 QUICK_GUIDE_HTML = r"""
-<h2 style="color:#22D3EE; margin-top:0;">CockpitTrack &mdash; Quick Start Guide</h2>
-<p>CockpitTrack turns a standard USB webcam into 6DoF head tracking for flight simulators.
+<h2 style="color:#22D3EE; margin-top:0;">CockpitTrack 1.1.0 &mdash; Quick Start Guide</h2>
+<p>CockpitTrack turns a standard USB webcam, or your phone over Wi-Fi, into 6DoF head tracking for flight simulators.
 It sends your head position and rotation to OpenTrack, and OpenTrack passes it on to your simulator.</p>
 
 <h3 style="color:#22D3EE;">1. Configure OpenTrack</h3>
@@ -216,10 +231,27 @@ It sends your head position and rotation to OpenTrack, and OpenTrack passes it o
 <li>Click <b>Start Tracking</b>.</li>
 </ul>
 
+<h3 style="color:#22D3EE;">Using your phone over Wi-Fi (IP camera)</h3>
+<ul>
+<li>Install <b>DroidCam</b> (iPhone or Android) or <b>IP Webcam</b> (Android) on your phone and start its Wi-Fi / server mode.</li>
+<li>In the <b>Camera</b> tab, set <b>Camera Source</b> to <b>IP / Wi-Fi Stream</b>.</li>
+<li>Type the stream URL shown by the phone app in <b>Stream URL</b>:<br>
+DroidCam: <code>http://&lt;phone-ip&gt;:4747/video</code><br>
+IP Webcam: <code>http://&lt;phone-ip&gt;:8080/video</code></li>
+<li><b>Stream Resolution</b>: with DroidCam, pick a size such as <b>640 × 480</b> and CockpitTrack adds
+<code>?640x480</code> to the URL for you (for example <code>http://&lt;phone-ip&gt;:4747/video?640x480</code>).
+<b>Auto (App / URL)</b> uses the URL exactly as typed. If tracking is running, changing it reconnects the stream.</li>
+<li>Click <b>Start Tracking</b>. RTSP streams (<code>rtsp://...</code>) also work.</li>
+<li>Use 5 GHz Wi-Fi and keep the phone and this PC on the same network for the lowest latency.</li>
+</ul>
+
 <h3 style="color:#22D3EE;">3. Recenter and Tune</h3>
 <ul>
 <li>Look straight at the center of your monitor and press <b>F9</b>, or click <b>Recenter (F9)</b>.
 F9 is a global hotkey, so it also works while in-game.</li>
+<li><b>OpenTrack tip</b>: In some setups you may also need to bind <b>F9</b> as the
+<b>Center</b> shortcut in OpenTrack (<b>Options &rarr; Shortcuts &rarr; Center</b>) so both
+CockpitTrack and OpenTrack recenter together.</li>
 <li><b>Camera Tilt (&deg;)</b>: use this if your camera sits above (<b>+</b>) or below (<b>&minus;</b>) eye level.
 It prevents the view from rolling when you turn your head.</li>
 <li><b>Center Crop (%)</b>: narrows the image to focus on your face.</li>
@@ -371,10 +403,11 @@ class FaceTrackerWindow(QWidget):
     cameras_ready = Signal(object)
     tracking_opened = Signal(object)
     resolution_done = Signal(int, int, object)
+    ip_resolution_done = Signal(object)
 
     def __init__(self) -> None:
         super().__init__()
-        self.setWindowTitle(APP_NAME)
+        self.setWindowTitle(f"{APP_NAME} {APP_VERSION}")
         if ICON_PATH.is_file():
             self.setWindowIcon(QIcon(str(ICON_PATH)))
         self.setStyleSheet(STYLE)
@@ -409,6 +442,7 @@ class FaceTrackerWindow(QWidget):
         self.cameras_ready.connect(self._on_cameras_ready)
         self.tracking_opened.connect(self._on_tracking_opened)
         self.resolution_done.connect(self._finish_resolution_switch)
+        self.ip_resolution_done.connect(self._finish_ip_resolution_switch)
 
         self._build_ui()
         self._ready_to_save = True
@@ -581,12 +615,26 @@ class FaceTrackerWindow(QWidget):
         lay = QVBoxLayout(tab)
         lay.setContentsMargins(4, 10, 4, 4)
         lay.setSpacing(8)
-        lay.addWidget(QLabel("Camera Device"))
+
+        lay.addWidget(QLabel("Camera Source"))
+        self.source_combo = QComboBox()
+        self.source_combo.addItem("USB Webcam", "usb")
+        self.source_combo.addItem("IP / Wi-Fi Stream", "ip")
+        saved_source = str(self.config_data.get("camera_source", "usb")).strip().lower()
+        self.source_combo.setCurrentIndex(1 if saved_source == "ip" else 0)
+        lay.addWidget(self.source_combo)
+
+        # USB-only rows (hidden while the IP / Wi-Fi source is selected).
+        self.usb_box = QWidget()
+        usb_lay = QVBoxLayout(self.usb_box)
+        usb_lay.setContentsMargins(0, 0, 0, 0)
+        usb_lay.setSpacing(8)
+        usb_lay.addWidget(QLabel("Camera Device"))
         self.camera_combo = QComboBox()
         self.camera_combo.addItem("0: Camera 0", 0)
-        lay.addWidget(self.camera_combo)
+        usb_lay.addWidget(self.camera_combo)
 
-        lay.addWidget(QLabel("Resolution (60 FPS)"))
+        usb_lay.addWidget(QLabel("Resolution (60 FPS)"))
         self.resolution_combo = QComboBox()
         current = self._config_resolution(self.config_data)
         for width, height in RESOLUTION_MODES:
@@ -599,7 +647,53 @@ class FaceTrackerWindow(QWidget):
                 break
         self.resolution_combo.setCurrentIndex(idx)
         self.resolution_combo.currentIndexChanged.connect(self._on_resolution)
-        lay.addWidget(self.resolution_combo)
+        usb_lay.addWidget(self.resolution_combo)
+        lay.addWidget(self.usb_box)
+
+        # IP / Wi-Fi rows (hidden while the USB source is selected).
+        self.ip_box = QWidget()
+        ip_lay = QVBoxLayout(self.ip_box)
+        ip_lay.setContentsMargins(0, 0, 0, 0)
+        ip_lay.setSpacing(8)
+        ip_lay.addWidget(QLabel("Stream URL"))
+        self.ip_url_edit = QLineEdit(str(self.config_data.get("ip_camera_url", "") or ""))
+        self.ip_url_edit.setPlaceholderText("http://192.168.1.50:4747/video")
+        self.ip_url_edit.setClearButtonEnabled(True)
+        self.ip_url_edit.editingFinished.connect(self._on_ip_url)
+        self.ip_url_edit.textEdited.connect(lambda _text: self._save_soon())
+        self.ip_url_edit.textChanged.connect(self._clear_camera_status)
+        ip_lay.addWidget(self.ip_url_edit)
+        ip_hint = QLabel("DroidCam: http://<ip>:4747/video\nIP Webcam: http://<ip>:8080/video")
+        ip_hint.setWordWrap(True)
+        ip_hint.setStyleSheet("color: #8B97A8; font-size: 11px;")
+        ip_lay.addWidget(ip_hint)
+
+        ip_lay.addWidget(QLabel("Stream Resolution"))
+        self.ip_resolution_combo = QComboBox()
+        for key in IP_RESOLUTION_MODES:
+            label = "Auto (App / URL)" if key == "auto" else key.replace("x", " × ")
+            self.ip_resolution_combo.addItem(label, key)
+        saved_ip_res = normalize_ip_resolution(self.config_data.get("ip_resolution", "auto"))
+        self.ip_resolution_combo.setCurrentIndex(max(0, self.ip_resolution_combo.findData(saved_ip_res)))
+        self.ip_resolution_combo.setToolTip(
+            "DroidCam: the selected size is added to the stream URL as ?WxH (for example ?640x480)."
+        )
+        ip_lay.addWidget(self.ip_resolution_combo)
+        self.ip_effective_label = QLabel("")
+        self.ip_effective_label.setWordWrap(True)
+        self.ip_effective_label.setStyleSheet("color: #8B97A8; font-size: 11px;")
+        self.ip_effective_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        ip_lay.addWidget(self.ip_effective_label)
+        self.ip_url_edit.textChanged.connect(lambda _text: self._update_ip_effective_label())
+        self.ip_resolution_combo.currentIndexChanged.connect(self._on_ip_resolution)
+        self._update_ip_effective_label()
+        lay.addWidget(self.ip_box)
+
+        self.camera_status = QLabel("")
+        self.camera_status.setWordWrap(True)
+        self.camera_status.setStyleSheet("color: #F87171; font-size: 11px;")
+        self.camera_status.hide()
+        lay.addWidget(self.camera_status)
 
         tilt = int(round(float(self.config_data.get("camera_tilt_deg", 0.0))))
         row, self.tilt_slider, _ = self._slider_row("Camera Tilt (°)", -35, 35, tilt, "deg", self._on_tilt)
@@ -621,6 +715,8 @@ class FaceTrackerWindow(QWidget):
         mirror_row.addWidget(self.mirror_check)
         lay.addLayout(mirror_row)
         lay.addStretch(1)
+        self.source_combo.currentIndexChanged.connect(self._on_camera_source)
+        self._update_source_visibility()
         return tab
 
     def _tracking_tab(self) -> QWidget:
@@ -730,6 +826,112 @@ class FaceTrackerWindow(QWidget):
             return self._config_resolution(self.config_data)
         return (int(data[0]), int(data[1]))
 
+    def _selected_source(self) -> str:
+        return "ip" if self.source_combo.currentData() == "ip" else "usb"
+
+    def _update_source_visibility(self) -> None:
+        ip_mode = self._selected_source() == "ip"
+        self.usb_box.setVisible(not ip_mode)
+        self.ip_box.setVisible(ip_mode)
+
+    def _on_camera_source(self, _index=None) -> None:
+        self._update_source_visibility()
+        self._clear_camera_status()
+        self._save_soon()
+
+    def _selected_ip_resolution(self) -> str:
+        return normalize_ip_resolution(self.ip_resolution_combo.currentData())
+
+    def _effective_ip_url(self) -> str | None:
+        try:
+            return apply_ip_resolution(self.ip_url_edit.text(), self._selected_ip_resolution())
+        except ValueError:
+            return None
+
+    def _update_ip_effective_label(self) -> None:
+        if not hasattr(self, "ip_effective_label"):
+            return
+        typed = self.ip_url_edit.text().strip()
+        if not typed:
+            self.ip_effective_label.setText("DroidCam: a selected resolution is added to the URL as ?WxH.")
+            return
+        effective = self._effective_ip_url()
+        if effective is None:
+            self.ip_effective_label.setText("")
+            return
+        note = ""
+        if self._selected_ip_resolution() != "auto" and effective == typed:
+            lowered = typed.lower()
+            if lowered.startswith(("rtsp://", "rtsps://")):
+                note = " (RTSP streams keep the URL as typed)"
+            elif "?" in typed and not re.fullmatch(r"\d+x\d+", typed.split("?", 1)[1], re.IGNORECASE):
+                note = " (custom URL parameters kept as typed)"
+        self.ip_effective_label.setText(f"Opens: {effective}{note}")
+
+    def _on_ip_resolution(self, _index=None) -> None:
+        self._update_ip_effective_label()
+        self._save_soon()
+        if not self.tracking or self._resolution_switching or self.tracker.source_type != "ip":
+            return
+        try:
+            url = validate_stream_url(self.ip_url_edit.text())
+        except ValueError as exc:
+            self._set_camera_status(str(exc))
+            return
+        self.tracker.ip_url = url
+        self.tracker.ip_resolution = self._selected_ip_resolution()
+        self._resolution_switching = True
+        self.badge.setText("Switching resolution...")
+        self.badge_text = "Switching resolution..."
+        if self.worker is not None:
+            self.worker.stop_event.set()
+            self.worker.join(timeout=2.0)
+            self.worker = None
+
+        def work() -> None:
+            error = None
+            try:
+                self.tracker.open()
+            except Exception as exc:
+                logging.exception("Could not reconnect the IP stream")
+                error = exc
+            self.ip_resolution_done.emit(error)
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _finish_ip_resolution_switch(self, error) -> None:
+        self._resolution_switching = False
+        if error is not None:
+            self.tracker.close_camera()
+            self.tracking = False
+            self.start_btn.setText("Start Tracking")
+            self.preview.setPixmap(QPixmap())
+            self.preview.setText("Preview stopped")
+            self.fps_pill.setText("Idle")
+            self._opening_source = "ip"
+            message = str(error) if isinstance(error, (ValueError, RuntimeError)) else "Could not reconnect the IP / Wi-Fi stream."
+            self._set_camera_status(message)
+            self.badge.setText("Stream error")
+            self.badge_text = "Stream error"
+            return
+        if not self.tracking:
+            return
+        self.worker_error = None
+        self.worker = TrackingWorker(self)
+        self.worker.start()
+
+    def _on_ip_url(self) -> None:
+        self.ip_url_edit.setText(self.ip_url_edit.text().strip())
+        self._save_soon()
+
+    def _set_camera_status(self, message: str) -> None:
+        self.camera_status.setText(message)
+        self.camera_status.setVisible(bool(message))
+
+    def _clear_camera_status(self, *_args) -> None:
+        if hasattr(self, "camera_status") and self.camera_status.text():
+            self._set_camera_status("")
+
     def toggle_tracking(self) -> None:
         if self.tracking:
             self.stop_tracking()
@@ -739,9 +941,26 @@ class FaceTrackerWindow(QWidget):
     def start_tracking(self) -> None:
         if self.tracking or self._resolution_switching:
             return
+        source = self._selected_source()
+        self._set_camera_status("")
+        if source == "ip":
+            self._save_soon()
+            try:
+                url = validate_stream_url(self.ip_url_edit.text())
+            except ValueError as exc:
+                self.ip_url_edit.setFocus()
+                self._set_camera_status(str(exc))
+                self.badge.setText("Invalid URL")
+                self.badge_text = "Invalid URL"
+                return
+            self.ip_url_edit.setText(url)
+            self.tracker.ip_url = url
+            self.tracker.ip_resolution = self._selected_ip_resolution()
+        self.tracker.source_type = source
         self.tracker.camera_index = self._selected_camera_index()
         self.tracker.resolution = self._selected_resolution()
         self._sync_udp()
+        self._opening_source = source
         self.start_btn.setEnabled(False)
         self.badge.setText("Starting...")
         self.badge_text = "Starting..."
@@ -761,8 +980,24 @@ class FaceTrackerWindow(QWidget):
         self.start_btn.setEnabled(True)
         if error is not None:
             self.tracker.close_camera()
-            self.badge.setText("Stopped")
-            self.badge_text = "Stopped"
+            if getattr(self, "_opening_source", "usb") == "ip":
+                if isinstance(error, ValueError):
+                    message = str(error)
+                else:
+                    message = (
+                        f"Could not open the IP / Wi-Fi stream {self.tracker.ip_url}. "
+                        "Check that the phone app is streaming, the URL is correct, and both devices "
+                        "are on the same Wi-Fi network."
+                    )
+                self._set_camera_status(message)
+                self.tabs.setCurrentIndex(0)
+                self.badge.setText("Stream error")
+                self.badge_text = "Stream error"
+            else:
+                self._set_camera_status(f"Could not open camera {self.tracker.camera_index}. "
+                                        "Check that it is connected and not used by another app.")
+                self.badge.setText("Camera error")
+                self.badge_text = "Camera error"
             return
         self.pose_filter.reset_filters()
         self.pose_filter.request_recenter()
@@ -795,7 +1030,7 @@ class FaceTrackerWindow(QWidget):
         self.config_data["resolution"] = [width, height]
         self.tracker.resolution = (width, height)
         self._save_soon()
-        if not self.tracking or self._resolution_switching:
+        if not self.tracking or self._resolution_switching or self.tracker.source_type == "ip":
             return
         self._resolution_switching = True
         self.badge.setText("Switching resolution...")
@@ -918,6 +1153,9 @@ class FaceTrackerWindow(QWidget):
         data["camera_tilt_deg"] = float(self.tilt_slider.value())
         data["center_crop"] = round(self.crop_slider.value() / 100.0, 2)
         data["resolution"] = list(self._selected_resolution())
+        data["camera_source"] = self._selected_source()
+        data["ip_camera_url"] = self.ip_url_edit.text().strip()
+        data["ip_resolution"] = self._selected_ip_resolution()
         gain = dict(data.get("gain", {}))
         sensitivity = dict(data.get("sensitivity", {}))
         invert = dict(data.get("invert", {}))
@@ -1027,6 +1265,7 @@ def main() -> None:
             pass
     app = QApplication(sys.argv)
     app.setApplicationName(APP_NAME)
+    app.setApplicationVersion(APP_VERSION)
     if ICON_PATH.is_file():
         app.setWindowIcon(QIcon(str(ICON_PATH)))
     window = FaceTrackerWindow()

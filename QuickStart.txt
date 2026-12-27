@@ -1,8 +1,9 @@
 CockpitTrack - Quick Start Guide
 ================================
 
-CockpitTrack turns a standard USB webcam into 6DoF head tracking for flight
-simulators. It sends your head position and rotation to OpenTrack, and
+CockpitTrack turns a standard USB webcam, or your phone over Wi-Fi, into
+6DoF head tracking for flight simulators. It sends your head position and
+rotation to OpenTrack, and
 OpenTrack passes it on to your simulator.
 
 
@@ -23,10 +24,41 @@ OpenTrack passes it on to your simulator.
 - Click Start Tracking.
 
 
+Using Your Phone over Wi-Fi (IP Camera)
+---------------------------------------
+You can use your phone as a wireless camera over Wi-Fi. No virtual
+camera driver is needed on the PC.
+
+DroidCam (iPhone and Android):
+- Install DroidCam on your phone and open it.
+- Start Wi-Fi mode (DroidCam shows the phone's IP address).
+- In CockpitTrack, open the Camera tab and set Camera Source to
+  "IP / Wi-Fi Stream".
+- Type the URL http://<phone-ip>:4747/video in Stream URL, for example
+  http://192.168.1.50:4747/video, then click Start Tracking.
+- Stream Resolution: pick a size such as 640 x 480 and CockpitTrack
+  adds ?640x480 to the DroidCam URL for you. "Auto (App / URL)" uses
+  the URL exactly as typed. If tracking is running, changing it
+  reconnects the stream.
+
+IP Webcam (Android):
+- Install IP Webcam, open it and tap "Start server".
+- Use the URL http://<phone-ip>:8080/video in Stream URL.
+
+Tips:
+- Use 5 GHz Wi-Fi and keep the phone and the PC on the same network.
+- RTSP streams (rtsp://...) are also supported.
+- Camera Tilt, Center Crop and Mirror Preview work the same as with a
+  USB webcam.
+
+
 3. Recenter and Tune
 --------------------
 - Look straight at the center of your monitor and press F9, or click
   Recenter (F9). F9 is a global hotkey, so it also works while in-game.
+- Tip: In some setups you may also need to bind F9 as the Center
+  shortcut in OpenTrack (Options -> Shortcuts -> Center) so both
+  CockpitTrack and OpenTrack recenter together.
 - Camera Tilt (deg): use this if your camera sits above (+) or below (-)
   eye level. It prevents the view from rolling when you turn your head.
 - Center Crop (%): narrows the image to focus on your face.

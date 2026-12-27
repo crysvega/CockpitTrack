@@ -8,6 +8,7 @@ CockpitTrack turns a standard USB webcam into a 6 degrees-of-freedom head tracke
 
 ## Features
 
+- **Use your phone over Wi-Fi as an IP camera** (DroidCam, IP Webcam, or any HTTP/RTSP stream), with no virtual camera driver needed on the PC.
 - **Works with any standard USB webcam** (UVC) or built-in laptop camera on Windows 10/11. If a camera does not support a chosen resolution or 60 FPS, Windows uses the closest mode it supports.
 - **3D camera tilt compensation** from `-35°` to `+35°`, so a camera mounted above or below eye level does not make the view roll when you turn your head.
 - **Live center crop** (50% to 100%) to focus detection on your face.
@@ -38,12 +39,39 @@ The installer is standalone: it bundles Python, PySide6, OpenCV, NumPy, MediaPip
 4. Click **Start** in OpenTrack.
 5. Open CockpitTrack, choose your camera and resolution, and click **Start Tracking**.
    - On 60 FPS cameras, startup (MSMF) and resolution changes can take about 20-30 seconds. This is normal.
-6. Look straight at the center of your monitor and press **F9** (or click **Recenter (F9)**).
+6. Look straight at the center of your monitor and press **F9** (or click **Recenter (F9)**). In some setups you may also need to bind **F9** as the **Center** shortcut in OpenTrack (**Options → Shortcuts → Center**) so both CockpitTrack and OpenTrack recenter together.
 7. Launch DCS World. In **Options > Controls**, head tracking is available through TrackIR / freetrack, which is what OpenTrack exposes. The same setup works for MSFS, IL-2 and BMS.
 
 **Camera Tilt (°) tip:** if your webcam sits **above** the monitor looking down, move the slider toward **+**; if it sits **below** looking up, move it toward **-**. Adjust it until turning your head left and right no longer makes the view tilt sideways.
 
 Settings of the installed app are saved in `%LOCALAPPDATA%\CockpitTrack\config.json`.
+
+## Using Your Phone over Wi-Fi (IP Camera)
+
+CockpitTrack 1.1.0 can read a video stream from your phone directly over Wi-Fi, so you can use the phone's camera for head tracking without installing a virtual camera driver on Windows.
+
+1. In CockpitTrack, open the **Camera** tab and set **Camera Source** to **IP / Wi-Fi Stream**.
+2. Enter the stream URL in **Stream URL** and click **Start Tracking**.
+
+**DroidCam (iPhone and Android)**
+
+1. Install [DroidCam](https://www.dev47apps.com/) on your phone and open it.
+2. Start **Wi-Fi** mode. The app shows the phone's IP address and port (4747).
+3. In CockpitTrack, enter `http://<phone-ip>:4747/video`, for example `http://192.168.1.50:4747/video`.
+
+**IP Webcam (Android)**
+
+1. Install IP Webcam on your Android phone and open it.
+2. Scroll down and tap **Start server**. The app shows an address such as `http://192.168.1.50:8080`.
+3. In CockpitTrack, enter `http://<phone-ip>:8080/video`.
+
+**Tips**
+
+- Use **5 GHz Wi-Fi** and keep the phone and the PC on the **same network** for the lowest latency.
+- RTSP streams (`rtsp://...`) are also supported, as well as `https://` and `rtsps://`.
+- Mount the phone so it faces you, like a webcam. **Camera Tilt (°)**, **Center Crop (%)** and **Mirror Preview** work the same as with a USB webcam.
+- **Stream Resolution** (IP / Wi-Fi Stream only): with DroidCam, choose a size such as **640 × 480** and CockpitTrack appends `?640x480` to the stream URL for you, for example `http://<phone-ip>:4747/video?640x480`. If the URL already ends in `?WxH`, the new size replaces it. **Auto (App / URL)** uses the URL exactly as typed, and RTSP URLs are left unchanged. Changing it while tracking reconnects the stream. The **Resolution (60 FPS)** setting only applies to USB webcams.
+- If the stream cannot be opened, CockpitTrack shows a message under the URL field. Check that the phone app is streaming and that the URL is correct.
 
 ## Run from Source
 

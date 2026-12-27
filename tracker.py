@@ -1,13 +1,16 @@
-"""Webcam capture and MediaPipe FaceLandmarker 6DoF head pose."""
+"""Webcam / IP camera capture and MediaPipe FaceLandmarker 6DoF head pose."""
 
 from __future__ import annotations
 
+import re
+import socket
 import subprocess
 import threading
 import sys
 import time
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import urlsplit, urlunsplit, urlparse
 
 import cv2
 import mediapipe as mp
@@ -146,6 +149,31 @@ def list_cameras(max_index: int = 6) -> list[tuple[int, str]]:
 
 
 # StreamCam modes measured at about 60 FPS with MSMF.
+# Network stream schemes accepted for the IP / Wi-Fi camera source.
+STREAM_URL_SCHEMES = ("http://", "https://", "rtsp://", "rtsps://")
+# Give up on an unreachable IP stream instead of waiting for the default network timeout.
+IP_OPEN_TIMEOUT_MS = 8000
+IP_READ_TIMEOUT_MS = 5000
+
+
+def validate_stream_url(url: str) -> str:
+    """Strip whitespace and check that the stream URL uses http(s) or rtsp(s)."""
+    cleaned = str(url or "").strip()
+    if not cleaned:
+        raise ValueError(
+            "Enter the stream URL of your phone camera, for example http://192.168.1.50:4747/video"
+        )
+    lowered = cleaned.lower()
+    if not lowered.startswith(STREAM_URL_SCHEMES) or lowered in STREAM_URL_SCHEMES:
+        raise ValueError(
+            "The stream URL must start with http://, https://, rtsp:// or rtsps:// "
+            "(for example http://192.168.1.50:4747/video)."
+        )
+    if any(ch.isspace() for ch in cleaned):
+        raise ValueError("The stream URL cannot contain spaces.")
+    return cleaned
+
+
 RESOLUTION_MODES = (
     (320, 240),
     (640, 360),
@@ -202,9 +230,68 @@ class LatestFrameCapture:
         self._thread.join(timeout=3.0)
 
 
+# Stream resolutions offered for the IP / Wi-Fi source (DroidCam "?WxH" query).
+IP_RESOLUTION_MODES = ("auto", "320x240", "640x480", "960x720", "1280x720", "1920x1080")
+_BARE_SIZE_QUERY = re.compile(r"^\d+x\d+$", re.IGNORECASE)
+
+
+def normalize_ip_resolution(resolution: str | None) -> str:
+    """Return a known IP resolution key, or "auto" for anything unknown."""
+    value = str(resolution or "").strip().lower().replace(" ", "").replace("×", "x")
+    return value if value in IP_RESOLUTION_MODES else "auto"
+
+
+def apply_ip_resolution(url: str, resolution: str) -> str:
+    """Return the stream URL with DroidCam's ?WxH resolution query applied.
+
+    "auto" (or empty) leaves the URL as typed. RTSP(S) URLs are never changed.
+    For HTTP(S): append ?WxH when there is no query, replace the query when it is
+    already a bare WxH value, and leave any other custom query untouched.
+    """
+    cleaned = validate_stream_url(url)
+    res = normalize_ip_resolution(resolution)
+    if res == "auto":
+        return cleaned
+    parts = urlsplit(cleaned)
+    if parts.scheme.lower() not in ("http", "https"):
+        return cleaned
+    query = parts.query
+    if query and not _BARE_SIZE_QUERY.match(query):
+        return cleaned
+    return urlunsplit((parts.scheme, parts.netloc, parts.path, res, parts.fragment))
+
+
+def _check_stream_reachable(url: str, timeout_s: float = 3.0) -> None:
+    """Fail fast with a clear error when the phone IP/port cannot be reached."""
+    parsed = urlparse(url)
+    host = parsed.hostname
+    if not host:
+        raise ValueError("Invalid stream URL: missing host.")
+    default_ports = {"http": 80, "https": 443, "rtsp": 554, "rtsps": 322}
+    port = parsed.port or default_ports.get(parsed.scheme.lower(), 80)
+    try:
+        with socket.create_connection((host, port), timeout=timeout_s):
+            pass
+    except OSError as exc:
+        raise RuntimeError(
+            f"Cannot reach {host}:{port} — make sure the phone app is open and both devices are on the same Wi-Fi/LAN."
+        ) from exc
+
+
 class FaceTracker:
-    def __init__(self, camera_index: int = 0, model_path: Path | None = None) -> None:
+    def __init__(
+        self,
+        camera_index: int = 0,
+        model_path: Path | None = None,
+        source_type: str = "usb",
+        ip_url: str = "",
+        ip_resolution: str = "auto",
+    ) -> None:
         self.camera_index = int(camera_index)
+        self.source_type = "ip" if str(source_type).strip().lower() == "ip" else "usb"
+        self.ip_url = str(ip_url or "").strip()
+        self.ip_resolution = normalize_ip_resolution(ip_resolution)
+        self.ip_stream_url = ""
         self.model_path = Path(model_path) if model_path else MODEL_PATH
         self._cap: cv2.VideoCapture | None = None
         self._landmarker = None
@@ -222,6 +309,14 @@ class FaceTracker:
         if not self.model_path.is_file():
             raise FileNotFoundError(f"No está el modelo: {self.model_path}")
         self.close_camera()
+        if self.source_type == "ip":
+            self._open_ip_stream()
+        else:
+            self._open_usb_camera()
+        self._start_grabber()
+        self._ensure_landmarker()
+
+    def _open_usb_camera(self) -> None:
         # DirectShow on this StreamCam stays on YUY2 at about 15 FPS even when
         # MJPG and 60 FPS are requested. Media Foundation delivers about 60 FPS.
         cap = None
@@ -255,7 +350,84 @@ class FaceTracker:
             "fourcc": fourcc_text,
             "backend": backend_name,
         }
-        self._start_grabber()
+
+    def _open_ip_stream(self) -> None:
+        """Open an HTTP(S)/RTSP(S) network stream (phone IP camera) through FFmpeg."""
+        url = validate_stream_url(self.ip_url)
+        self.ip_url = url
+        # Apply the Stream Resolution selector (?WxH) without modifying the saved URL.
+        url = apply_ip_resolution(url, self.ip_resolution)
+        self.ip_stream_url = url
+        _check_stream_reachable(url, timeout_s=3.0)
+        cap = None
+        backend_name = "FFMPEG"
+        params: list[int] = []
+        if hasattr(cv2, "CAP_PROP_OPEN_TIMEOUT_MSEC"):
+            params += [int(cv2.CAP_PROP_OPEN_TIMEOUT_MSEC), IP_OPEN_TIMEOUT_MS]
+        if hasattr(cv2, "CAP_PROP_READ_TIMEOUT_MSEC"):
+            params += [int(cv2.CAP_PROP_READ_TIMEOUT_MSEC), IP_READ_TIMEOUT_MS]
+        try:
+            if params:
+                candidate = cv2.VideoCapture(url, cv2.CAP_FFMPEG, params)
+            else:
+                candidate = cv2.VideoCapture(url, cv2.CAP_FFMPEG)
+        except (cv2.error, TypeError):
+            candidate = None
+            params_failed = True
+        else:
+            params_failed = False
+        if candidate is not None and candidate.isOpened():
+            cap = candidate
+        else:
+            if candidate is not None:
+                candidate.release()
+            # Only retry plain CAP_FFMPEG when the timeout parameters were not accepted;
+            # otherwise an unreachable phone would wait through the timeout twice.
+            if params and params_failed:
+                try:
+                    candidate = cv2.VideoCapture(url, cv2.CAP_FFMPEG)
+                except cv2.error:
+                    candidate = None
+            else:
+                candidate = None
+            if candidate is not None and candidate.isOpened():
+                cap = candidate
+            else:
+                if candidate is not None:
+                    candidate.release()
+                candidate = cv2.VideoCapture(url)
+                if candidate.isOpened():
+                    cap = candidate
+                    try:
+                        backend_name = candidate.getBackendName() or "IP"
+                    except cv2.error:
+                        backend_name = "IP"
+                    if backend_name != "FFMPEG":
+                        backend_name = "IP"
+                else:
+                    candidate.release()
+        if cap is None:
+            raise RuntimeError(
+                f"Could not open the IP / Wi-Fi stream: {url}. "
+                "Make sure the camera app is running on the phone, the URL is correct, "
+                "and the phone and this PC are on the same Wi-Fi network."
+            )
+        # Keep only the newest network frame so Wi-Fi buffering does not add latency.
+        cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
+        self._cap = cap
+        self.capture_backend = backend_name
+        self.camera_name = url
+        fourcc = int(cap.get(cv2.CAP_PROP_FOURCC))
+        fourcc_text = "".join(chr((fourcc >> (8 * i)) & 0xFF) for i in range(4)).strip("\x00")
+        self.capture_info = {
+            "width": int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)),
+            "height": int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT)),
+            "fps": float(cap.get(cv2.CAP_PROP_FPS)),
+            "fourcc": fourcc_text,
+            "backend": backend_name,
+        }
+
+    def _ensure_landmarker(self) -> None:
         if self._landmarker is None:
             options = vision.FaceLandmarkerOptions(
                 base_options=mp_python.BaseOptions(model_asset_path=str(self.model_path)),
@@ -282,7 +454,8 @@ class FaceTracker:
     def set_resolution(self, width: int, height: int) -> None:
         """Change resolution, keeping the camera open when the driver allows it."""
         self.resolution = (int(width), int(height))
-        if self._cap is None:
+        if self._cap is None or self.source_type == "ip":
+            # IP streams use the resolution sent by the phone; nothing to change.
             return
         self._stop_grabber()
         cap = self._cap
