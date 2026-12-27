@@ -17,7 +17,7 @@ CockpitTrack turns a standard USB webcam into a 6 degrees-of-freedom head tracke
 
 ## Download & Install
 
-1. Open the [**Releases**](https://github.com/crysvega/CockpitTrack/releases) page and download **`CockpitTrack-Setup.exe`**.
+1. Open the [**Releases**](https://github.com/crysvega/CockpitTrack/releases) page and download **`CockpitTrack-1.1.0-Setup.exe`**.
 2. Run the installer. It installs per user (no administrator rights needed) and creates Start Menu and Desktop shortcuts.
 3. Launch **CockpitTrack** from the Start Menu or Desktop.
 
@@ -25,7 +25,7 @@ The installer is standalone: it bundles Python, PySide6, OpenCV, NumPy, MediaPip
 
 > ### ⚠️ Windows SmartScreen / Security Notice
 >
-> `CockpitTrack-Setup.exe` is an independent open-source build and is **not signed with a paid code-signing certificate**. Because of this, Windows Defender SmartScreen may show a blue **"Windows protected your PC"** dialog when you run it.
+> `CockpitTrack-1.1.0-Setup.exe` is an independent open-source build and is **not signed with a paid code-signing certificate**. Because of this, Windows Defender SmartScreen may show a blue **"Windows protected your PC"** dialog when you run it.
 >
 > To continue, click **More info** and then **Run anyway**.
 >
@@ -108,7 +108,7 @@ python app.py
    "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" CockpitTrack.iss
    ```
 
-   The installer is written to `installer\CockpitTrack-Setup.exe`.
+   The installer is written to `installer\CockpitTrack-<version>-Setup.exe`.
 
 ## Project Files
 
