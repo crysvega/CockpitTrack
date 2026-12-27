@@ -1,4 +1,4 @@
-# CockpitTrack
+﻿# CockpitTrack
 
 **Lightweight 6DoF webcam head tracker for DCS World, MSFS, IL-2, BMS & OpenTrack.**
 
@@ -100,3 +100,9 @@ python app.py
 CockpitTrack is released under the [MIT License](LICENSE).
 
 The bundled MediaPipe face landmark model (`models/face_landmarker.task`) is provided by Google under the Apache License 2.0.
+
+## Support
+
+CockpitTrack is free and open source. If it improved your time in the cockpit and you'd like to support future updates and new sim tools, you can buy me a coffee:
+
+[![Buy Me A Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-CrysVega-FFDD00?style=for-the-badge&logo=buy-me-a-coffee&logoColor=black)](https://buymeacoffee.com/CrysVega)
