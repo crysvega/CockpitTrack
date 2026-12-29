@@ -15,8 +15,9 @@ from pathlib import Path
 
 import cv2
 import numpy as np
-from PySide6.QtCore import QPoint, QRectF, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QFont, QIcon, QImage, QPainter, QPen, QPixmap
+from PySide6.QtCore import QPoint, QRectF, QSize, Qt, QTimer, QUrl, Signal
+from PySide6.QtGui import QColor, QDesktopServices, QFont, QIcon, QImage, QPainter, QPen, QPixmap
+from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -76,6 +77,9 @@ RESOURCE_ROOT = resource_root()
 CONFIG_PATH = user_data_dir() / "config.json"
 LOG_PATH = (user_data_dir() / "cockpittrack.log") if FROZEN else (ROOT / "facetracker.log")
 ICON_PATH = RESOURCE_ROOT / "CockpitTrack.ico"
+COFFEE_ICON_PATH = RESOURCE_ROOT / "assets" / "coffee-cup.svg"
+BUY_ME_A_COFFEE_URL = "https://buymeacoffee.com/CrysVega"
+BUY_ME_A_COFFEE_LABEL = "Buy me a coffee"
 
 VK_F9 = 0x78
 PREVIEW_W = 640
@@ -180,6 +184,24 @@ QPushButton#ghost {
     border-radius: 8px;
     padding: 8px 12px;
 }
+QPushButton#coffeeLink {
+    background: transparent;
+    color: #C9B48A;
+    border: none;
+    border-radius: 6px;
+    padding: 4px 8px 4px 6px;
+    font-size: 12px;
+    font-weight: 500;
+    text-align: left;
+}
+QPushButton#coffeeLink:hover {
+    background: rgba(232, 184, 74, 0.10);
+    color: #F0D48A;
+}
+QPushButton#coffeeLink:pressed {
+    background: rgba(232, 184, 74, 0.16);
+    color: #F6E2A8;
+}
 QCheckBox { spacing: 8px; background: transparent; }
 QCheckBox::indicator {
     width: 38px;
@@ -209,6 +231,40 @@ def load_config() -> dict:
 
 def save_config(data: dict) -> None:
     CONFIG_PATH.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+
+def coffee_cup_icon(size: int = 16) -> QIcon:
+    """Render the warm amber coffee-cup SVG so the icon stays crisp on Windows."""
+    pixmap = QPixmap(size, size)
+    pixmap.fill(Qt.transparent)
+    if COFFEE_ICON_PATH.is_file():
+        renderer = QSvgRenderer(str(COFFEE_ICON_PATH))
+        painter = QPainter(pixmap)
+        painter.setRenderHint(QPainter.Antialiasing)
+        renderer.render(painter, QRectF(0, 0, size, size))
+        painter.end()
+    return QIcon(pixmap)
+
+
+def open_buy_me_a_coffee() -> bool:
+    """Open the support page in the user's default browser."""
+    return bool(QDesktopServices.openUrl(QUrl(BUY_ME_A_COFFEE_URL)))
+
+
+class BuyMeACoffeeButton(QPushButton):
+    """Subtle footer link: amber cup icon plus 'Buy me a coffee'."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(BUY_ME_A_COFFEE_LABEL, parent)
+        self.setObjectName("coffeeLink")
+        self.setCursor(Qt.PointingHandCursor)
+        self.setFlat(True)
+        self.setFocusPolicy(Qt.TabFocus)
+        self.setIcon(coffee_cup_icon(16))
+        self.setIconSize(QSize(16, 16))
+        self.setToolTip("Support CockpitTrack on Buy Me a Coffee")
+        self.setAccessibleName(BUY_ME_A_COFFEE_LABEL)
+        self.clicked.connect(open_buy_me_a_coffee)
 
 
 QUICK_GUIDE_HTML = r"""
@@ -581,6 +637,14 @@ class FaceTrackerWindow(QWidget):
         side.addWidget(self.recenter_btn)
         body.addWidget(sidebar, 0)
         root.addLayout(body, 1)
+
+        footer = QHBoxLayout()
+        footer.setContentsMargins(2, 0, 2, 0)
+        footer.setSpacing(8)
+        self.coffee_button = BuyMeACoffeeButton()
+        footer.addWidget(self.coffee_button, 0, Qt.AlignLeft | Qt.AlignVCenter)
+        footer.addStretch(1)
+        root.addLayout(footer)
 
     def _slider_row(self, title: str, minimum: int, maximum: int, value: int, suffix: str, on_change):
         wrap = QWidget()
