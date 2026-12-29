@@ -115,6 +115,7 @@ python app.py
 | File | Description |
 | --- | --- |
 | `app.py` | PySide6 desktop interface |
+| `tests/test_buy_me_a_coffee.py` | UI checks for the Buy me a coffee link |
 | `tracker.py` | Camera capture and MediaPipe FaceLandmarker 6DoF pose |
 | `filters.py` | One Euro smoothing, deadzone, gain, centering and camera tilt compensation |
 | `opentrack_udp.py` | OpenTrack UDP output (x, y, z, yaw, pitch, roll) |
@@ -134,3 +135,5 @@ The bundled MediaPipe face landmark model (`models/face_landmarker.task`) is pro
 CockpitTrack is free and open source. If it improved your time in the cockpit and you'd like to support future updates and new sim tools, you can buy me a coffee:
 
 [![Buy Me A Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-CrysVega-FFDD00?style=for-the-badge&logo=buy-me-a-coffee&logoColor=black)](https://buymeacoffee.com/CrysVega)
+
+The same link is available in the CockpitTrack window from the **Buy me a coffee** control in the lower-left corner.
