@@ -15,8 +15,18 @@ from pathlib import Path
 
 import cv2
 import numpy as np
-from PySide6.QtCore import QPoint, QRectF, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QFont, QIcon, QImage, QPainter, QPen, QPixmap
+from PySide6.QtCore import QPoint, QRectF, Qt, QTimer, QUrl, Signal
+from PySide6.QtGui import (
+    QColor,
+    QDesktopServices,
+    QFont,
+    QIcon,
+    QImage,
+    QPainter,
+    QPainterPath,
+    QPen,
+    QPixmap,
+)
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -52,6 +62,9 @@ from tracker import (
 APP_NAME = "CockpitTrack"
 APP_VERSION = "1.1.0"
 FROZEN = bool(getattr(sys, "frozen", False))
+BUY_ME_A_COFFEE_URL = "https://buymeacoffee.com/CrysVega"
+COFFEE_ICON_COLOR = "#F0C14B"
+COFFEE_ICON_HOVER = "#FFD978"
 
 
 def resource_root() -> Path:
@@ -180,6 +193,23 @@ QPushButton#ghost {
     border-radius: 8px;
     padding: 8px 12px;
 }
+QPushButton#coffeeLink {
+    background: transparent;
+    color: #C5CEDB;
+    border: none;
+    border-radius: 6px;
+    padding: 3px 6px 3px 2px;
+    font-size: 12px;
+    font-weight: 500;
+    text-align: left;
+}
+QPushButton#coffeeLink:hover {
+    color: #F4F7FB;
+    background: #1A2030;
+}
+QPushButton#coffeeLink:pressed {
+    color: #FFD978;
+}
 QCheckBox { spacing: 8px; background: transparent; }
 QCheckBox::indicator {
     width: 38px;
@@ -209,6 +239,57 @@ def load_config() -> dict:
 
 def save_config(data: dict) -> None:
     CONFIG_PATH.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+
+def coffee_cup_pixmap(size: int = 16, color: str = COFFEE_ICON_COLOR) -> QPixmap:
+    """Draw a small outline coffee cup so the icon stays crisp without emoji fonts."""
+    dpr = 2
+    pixmap = QPixmap(size * dpr, size * dpr)
+    pixmap.fill(Qt.transparent)
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.Antialiasing, True)
+    painter.scale(float(dpr), float(dpr))
+    pen = QPen(QColor(color))
+    pen.setWidthF(1.2)
+    pen.setCapStyle(Qt.RoundCap)
+    pen.setJoinStyle(Qt.RoundJoin)
+    painter.setPen(pen)
+    painter.setBrush(Qt.NoBrush)
+
+    steam = QPainterPath()
+    steam.moveTo(5.35, 4.35)
+    steam.cubicTo(4.55, 3.45, 6.15, 2.85, 5.35, 1.7)
+    steam.moveTo(8.15, 4.35)
+    steam.cubicTo(7.35, 3.45, 8.95, 2.85, 8.15, 1.7)
+    painter.drawPath(steam)
+
+    cup = QPainterPath()
+    cup.moveTo(3.05, 5.7)
+    cup.lineTo(10.15, 5.7)
+    cup.lineTo(9.55, 12.05)
+    cup.quadTo(9.4, 13.25, 8.15, 13.25)
+    cup.lineTo(5.05, 13.25)
+    cup.quadTo(3.8, 13.25, 3.65, 12.05)
+    cup.closeSubpath()
+    painter.drawPath(cup)
+
+    handle = QPainterPath()
+    handle.moveTo(10.05, 7.15)
+    handle.cubicTo(13.35, 7.15, 13.35, 11.15, 9.85, 11.15)
+    painter.drawPath(handle)
+
+    painter.end()
+    pixmap.setDevicePixelRatio(dpr)
+    return pixmap
+
+
+def coffee_cup_icon(color: str = COFFEE_ICON_COLOR) -> QIcon:
+    return QIcon(coffee_cup_pixmap(16, color))
+
+
+def open_buy_me_a_coffee() -> bool:
+    """Open the Buy Me a Coffee page in the user's default browser."""
+    return bool(QDesktopServices.openUrl(QUrl(BUY_ME_A_COFFEE_URL)))
 
 
 QUICK_GUIDE_HTML = r"""
@@ -272,6 +353,31 @@ It prevents the view from rolling when you turn your head.</li>
 <li>If a camera does not support 60 FPS, Windows automatically uses its closest supported rate.</li>
 </ul>
 """
+
+
+class BuyMeACoffeeButton(QPushButton):
+    """Subtle footer link with a drawn coffee-cup icon."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__("Buy me a coffee", parent)
+        self.setObjectName("coffeeLink")
+        self.setCursor(Qt.PointingHandCursor)
+        self.setFlat(True)
+        self.setFocusPolicy(Qt.TabFocus)
+        self.setIconSize(QPixmap(16, 16).size())
+        self.setIcon(coffee_cup_icon())
+        self.setToolTip("Support CockpitTrack on Buy Me a Coffee")
+        self.setAccessibleName("Buy me a coffee")
+        self.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
+        self.clicked.connect(open_buy_me_a_coffee)
+
+    def enterEvent(self, event) -> None:
+        self.setIcon(coffee_cup_icon(COFFEE_ICON_HOVER))
+        super().enterEvent(event)
+
+    def leaveEvent(self, event) -> None:
+        self.setIcon(coffee_cup_icon())
+        super().leaveEvent(event)
 
 
 class QuickGuideDialog(QDialog):
@@ -491,7 +597,7 @@ class FaceTrackerWindow(QWidget):
 
     def _build_ui(self) -> None:
         root = QVBoxLayout(self)
-        root.setContentsMargins(16, 12, 16, 14)
+        root.setContentsMargins(16, 12, 16, 10)
         root.setSpacing(12)
 
         header = QHBoxLayout()
@@ -581,6 +687,14 @@ class FaceTrackerWindow(QWidget):
         side.addWidget(self.recenter_btn)
         body.addWidget(sidebar, 0)
         root.addLayout(body, 1)
+
+        footer = QHBoxLayout()
+        footer.setContentsMargins(2, 0, 2, 0)
+        footer.setSpacing(8)
+        self.coffee_button = BuyMeACoffeeButton(self)
+        footer.addWidget(self.coffee_button, 0, Qt.AlignLeft | Qt.AlignVCenter)
+        footer.addStretch(1)
+        root.addLayout(footer)
 
     def _slider_row(self, title: str, minimum: int, maximum: int, value: int, suffix: str, on_change):
         wrap = QWidget()
