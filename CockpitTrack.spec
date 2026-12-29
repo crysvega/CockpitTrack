@@ -4,9 +4,18 @@ from PyInstaller.utils.hooks import collect_all
 datas = [
     ("models/face_landmarker.task", "models"),
     ("CockpitTrack.ico", "."),
+    ("assets/coffee-cup.svg", "assets"),
 ]
 binaries = []
-hiddenimports = ["cv2", "numpy", "PySide6", "PySide6.QtCore", "PySide6.QtGui", "PySide6.QtWidgets"]
+hiddenimports = [
+    "cv2",
+    "numpy",
+    "PySide6",
+    "PySide6.QtCore",
+    "PySide6.QtGui",
+    "PySide6.QtWidgets",
+    "PySide6.QtSvg",
+]
 
 mp_datas, mp_binaries, mp_hidden = collect_all("mediapipe")
 datas += mp_datas
